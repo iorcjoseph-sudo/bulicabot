@@ -1,0 +1,25 @@
+{
+  "120363419826584792@g.us": {},
+  "120363072349454991@g.us": {
+    "5521959409446@s.whatsapp.net": {
+      "nome": "mike",
+      "tipo": "gato",
+      "lv": 1,
+      "xp": 0,
+      "fome": 70,
+      "felicidade": 70,
+      "energia": 70,
+      "criadoEm": "2025-08-09"
+    },
+    "557196197124@s.whatsapp.net": {
+      "nome": "luke",
+      "tipo": "dragão",
+      "lv": 1,
+      "xp": 5,
+      "fome": 95,
+      "felicidade": 75,
+      "energia": 70,
+      "criadoEm": "2025-08-09"
+    }
+  }
+}

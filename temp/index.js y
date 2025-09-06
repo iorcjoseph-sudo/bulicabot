@@ -1,0 +1,1784 @@
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const Pino = require('pino');
+const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const qrcode = require('qrcode-terminal');
+const fs = require('fs');
+const path = require('path');
+const fetch = require('node-fetch');
+// ===== Continentes =====
+const continentes = {
+  AF: "África 🌍",
+  AN: "Antártica 🧊",
+  AS: "Ásia 🌏",
+  EU: "Europa 🌍",
+  NA: "América do Norte 🌎",
+  OC: "Oceania 🌊",
+  SA: "América do Sul 🌎"
+};
+
+// ===== Arquivos salvos =====
+let agenda = fs.existsSync('./agenda.json') ? JSON.parse(fs.readFileSync('./agenda.json')) : {};
+let vips = fs.existsSync('./vips.json') ? JSON.parse(fs.readFileSync('./vips.json')) : {};
+let permissoesVip = fs.existsSync('./permissoesVip.json') ? JSON.parse(fs.readFileSync('./permissoesVip.json')) : {};
+let usoComandos = fs.existsSync('./usoComandos.json') ? JSON.parse(fs.readFileSync('./usoComandos.json')) : {};
+let contagemMensagens = fs.existsSync('./contagemMensagens.json') ? JSON.parse(fs.readFileSync('./contagemMensagens.json')) : {};
+let ultimasMensagens = fs.existsSync('./ultimasMensagens.json')  ? JSON.parse(fs.readFileSync('./ultimasMensagens.json'))  : {};
+let marcacoes = fs.existsSync('./marcacoes.json') ? JSON.parse(fs.readFileSync('./marcacoes.json')) : {};
+let apagadas = fs.existsSync('./apagadas.json') ? JSON.parse(fs.readFileSync('./apagadas.json')) : {};
+let ausentes = fs.existsSync('./ausentes.json') ? JSON.parse(fs.readFileSync('./ausentes.json')) : {};
+let resenhasGerais = fs.existsSync('./resenhasGerais.json') ? JSON.parse(fs.readFileSync('./resenhasGerais.json')) : {};
+let resenhasIndividuais = fs.existsSync('./resenhasIndividuais.json') ? JSON.parse(fs.readFileSync('./resenhasIndividuais.json')) : {};
+let stickersUsadas = fs.existsSync('./stickersUsadas.json') ? JSON.parse(fs.readFileSync('./stickersUsadas.json')) : {};
+let absurdos = fs.existsSync('./absurdos.json') ? JSON.parse(fs.readFileSync('./absurdos.json')) : {};
+let cacheMensagens = {};
+let ultimoAvisoAusente = {};
+let contadorResenha = {};
+let reis = fs.existsSync('./reis.json') ? JSON.parse(fs.readFileSync('./reis.json')) : {};
+let consules = fs.existsSync('./consules.json') ? JSON.parse(fs.readFileSync('./consules.json')) : {};
+let ditadores = fs.existsSync('./ditadores.json') ? JSON.parse(fs.readFileSync('./ditadores.json')) : {};
+let coImperadores = carregarArquivo('coImperadores') || {};
+let exilados = fs.existsSync('./exilados.json') ? JSON.parse(fs.readFileSync('./exilados.json')) : {};
+let moedas = carregarArquivo('moedas');
+let mensagensGrupo = fs.existsSync('./mensagensGrupo.json') ? JSON.parse(fs.readFileSync('./mensagensGrupo.json')) : {};
+let recordesData = fs.existsSync('./recordes.json')  ? JSON.parse(fs.readFileSync('./recordes.json'))  : {};
+
+let imperadorID = null;
+let imperadorNumero = "33745594463@s.whatsapp.net";
+
+// ===== Funções úteis =====
+function salvarArquivo(nome, dados) {
+    fs.writeFileSync(`./${nome}.json`, JSON.stringify(dados, null, 2));
+}
+function isImperador(user) {
+    return user === imperadorID || user === imperadorNumero;
+}
+function carregarArquivo(nome) {
+    const fs = require('fs');
+    try {
+        if (fs.existsSync(`./${nome}.json`)) {
+            return JSON.parse(fs.readFileSync(`./${nome}.json`));
+        } else {
+            return {};
+        }
+    } catch (error) {
+        console.error(`Erro ao carregar ${nome}:`, error);
+        return {};
+    }
+}
+function isCoImperador(user) {
+    return coImperadores[user] === true;
+}
+function isDitador(user) {
+    return ditadores[user] === true;
+}
+
+function isConsul(user) {
+    return consules[user] === true;
+}
+
+function isRei(user) {
+    return reis[user] === true;
+}
+function isVipOuImperador(user, chat) {
+    if (chat && chat.endsWith('@s.whatsapp.net')) return true; // conversa privada sempre permitido
+    return isImperador(user) || isDitador(user) || isConsul(user) || isRei(user);
+}
+function salvarExilados() {
+    fs.writeFileSync('./exilados.json', JSON.stringify(exilados, null, 2));
+}
+function registrarUso(user) {
+    if (!usoComandos[user]) usoComandos[user] = 0;
+    usoComandos[user]++;
+    salvarArquivo('usoComandos', usoComandos);
+}
+function carregarArquivo(nome) {
+  const p = path.join(__dirname, `${nome}.json`);
+  if (!fs.existsSync(p)) return {};
+  return JSON.parse(fs.readFileSync(p, 'utf-8'));
+}
+function salvarArquivo(nome, dados) {
+  const p = path.join(__dirname, `${nome}.json`);
+  fs.writeFileSync(p, JSON.stringify(dados, null, 2));
+}
+function infoOuNada(label, valor, icone) {
+  if (!valor || valor === "" || valor === "Não informado" || valor === "Não disponível") return "";
+  return `${icone} *${label}:* ${valor}\n`;
+}
+function salvarRecordes() {
+    fs.writeFileSync('./recordes.json', JSON.stringify(recordesData, null, 2));
+}
+function salvarCargo(arquivo, dados) {
+    fs.writeFileSync(`./${arquivo}.json`, JSON.stringify(dados, null, 2));
+}
+function registrarMensagem(chat, user, msg) {
+    if (!contagemMensagens[chat]) contagemMensagens[chat] = {};
+    if (!contagemMensagens[chat][user]) contagemMensagens[chat][user] = 0;
+    contagemMensagens[chat][user]++;
+    salvarArquivo('contagemMensagens', contagemMensagens);
+
+    if (msg.message?.stickerMessage) {
+        if (!stickersUsadas[chat]) stickersUsadas[chat] = {};
+        if (!stickersUsadas[chat][user]) stickersUsadas[chat][user] = 0;
+        stickersUsadas[chat][user]++;
+        salvarArquivo('stickersUsadas', stickersUsadas);
+    }
+
+    // Captura absurdos
+    if (msg.message?.conversation && msg.message.conversation.length > 50) {
+        if (!absurdos[chat]) absurdos[chat] = [];
+        absurdos[chat].push({
+            from: user,
+            content: msg.message.conversation,
+            time: new Date().toLocaleString()
+        });
+        if (absurdos[chat].length > 30) absurdos[chat].shift();
+        salvarArquivo('absurdos', absurdos);
+    }
+}
+function nomeContato(id, chat, metadata) {
+    if (agenda[chat] && agenda[chat][id]) return agenda[chat][id];
+    return metadata?.participants?.find(p => p.id === id)?.name || `@${id.split('@')[0]}`;
+}
+
+// ===== Início do Bot =====
+async function startBot() {
+    const { state, saveCreds } = await useMultiFileAuthState('./session');
+    const { version } = await fetchLatestBaileysVersion();
+
+    const sock = makeWASocket({
+        logger: Pino({ level: 'silent' }),
+        printQRInTerminal: true,
+        auth: state,
+        version,
+        browser: ['Bot do Imperador', 'Chrome', '10.0']
+    });
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', (update) => {
+        if (update.qr) {
+            console.clear();
+            qrcode.generate(update.qr, { small: true });
+        }
+        if (update.connection === 'open') {
+            imperadorID = sock.user.id;
+            console.log(`⚔️ Imperador conectado: ${imperadorID}`);
+        }
+        if (update.connection === 'close' && update.lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) {
+            startBot();
+        }
+    });
+
+        // ===== Mensagens =====
+    sock.ev.on('messages.upsert', async ({ messages }) => {
+        const msg = messages[0];
+        if (!msg.message) return;
+        const jid = msg.key.remoteJid;
+ const senderId = msg.key.participant || msg.key.remoteJid;
+        ultimasMensagens[senderId] = Date.now();
+salvarArquivo('ultimasMensagens', ultimasMensagens);
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+        const comando = text.toLowerCase();
+        // ===== SALVAR MENSAGENS PARA RECORDES =====
+if (!recordesData[jid]) recordesData[jid] = [];
+
+const autorRecorde = msg.key.participant || msg.key.remoteJid;
+const textoRecorde = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+
+recordesData[jid].push({ autor: autorRecorde, texto: textoRecorde });
+
+// Mantém só as últimas 1000 mensagens para não pesar
+if (recordesData[jid].length > 1000) recordesData[jid].shift();
+
+salvarRecordes();
+
+// Mantém só as últimas 1000 mensagens para não pesar
+if (recordesData[jid].length > 1000) recordesData[jid].shift();
+
+salvarRecordes();
+
+   // Captura menções @
+if (msg.message?.extendedTextMessage?.contextInfo?.mentionedJid) {
+    let mencionados = msg.message.extendedTextMessage.contextInfo.mentionedJid;
+    mencionados.forEach(m => {
+        if (!marcacoes[jid]) marcacoes[jid] = {};
+        if (!marcacoes[jid][m]) marcacoes[jid][m] = [];
+        marcacoes[jid][m].push({
+            from: senderId,
+            content: text,
+            time: new Date().toLocaleString()
+        });
+    });
+    salvarArquivo('marcacoes', marcacoes);
+}
+        cacheMensagens[msg.key.id] = msg;
+        registrarUso(senderId);
+        registrarMensagem(jid, senderId, msg);
+
+        // Sistema Ausente (corrigido e estilizado)
+if (msg.message?.extendedTextMessage?.contextInfo?.mentionedJid) {
+    msg.message.extendedTextMessage.contextInfo.mentionedJid.forEach(user => {
+        let agora = Date.now();
+        if (ausentes[user] && (!ultimoAvisoAusente[user] || agora - ultimoAvisoAusente[user] > 10000)) {
+            let infoAusente = ausentes[user];
+            sock.sendMessage(jid, {
+                text: `⚠️ ${nomeContato(user, jid)} está ausente\n` +
+                      `📅 Desde: ${infoAusente.inicio}\n` +
+                      `💬 Motivo: ${infoAusente.motivo}`
+            });
+            ultimoAvisoAusente[user] = agora;
+        }
+    });
+}
+
+     // ===== MENU GERAL =====
+if (comando === '.menu') {
+    const menu = `
+⚔️👑 *MENU DO IMPÉRIO* 👑⚔️
+━━━━━━━━━━━━━━━━━━━━━━━
+📜 *GERAIS*
+• .marcacao — Quem te marcou
+• .grupo — Info do grupo
+• .rankativo — Ranking de atividade
+• .perfil — Seu perfil e estatísticas
+• .fiel — Teste de fidelidade
+• .fofoca — Fofoca dos mais ativos
+• .resumo — Resumo das últimas mensagens
+
+🔥 *RESENHAS*
+• .addresenha — Salvar resenha
+• .resenha — Resenhas gerais
+• .resenha @ — Resenhas do usuário
+
+🎨 *FIGURINHAS*
+• .s — Criar figurinha
+• .ds — Converter figurinha para imagem
+
+💎 *COMANDOS VIP*
+Há mais comandos exclusivos para VIPs e Cargos Altos.
+Use *.mnvip* para vê-los.
+
+⚔️ Avē Joseph
+━━━━━━━━━━━━━━━━━━━━━━━
+`;
+    return sock.sendMessage(jid, { text: menu });
+}
+
+     // ===== TEMPO =====
+if (comando === '.tempo') {
+    const textoMsg = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+    const cidade = textoMsg.replace(comando, '').trim();
+
+    if (!cidade) {
+        return sock.sendMessage(jid, { 
+            text: '⚠️ Digite o nome de uma cidade. Exemplo: `.tempo Paris`' 
+        });
+    }
+
+    const apiKey = 'SUA_API_KEY_AQUI'; // 🔑 Coloque sua API Key do OpenWeather
+    const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(cidade)}&appid=${apiKey}&units=metric&lang=pt_br`;
+
+    try {
+        const fetch = require('node-fetch');
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (data.cod !== 200) {
+            return sock.sendMessage(jid, { 
+                text: `⚠️ Cidade não encontrada: ${cidade}` 
+            });
+        }
+
+        const nomeCidade = `${data.name}, ${data.sys.country}`;
+        const clima = data.weather[0].description;
+        const temp = Math.round(data.main.temp);
+        const sensacao = Math.round(data.main.feels_like);
+        const umidade = data.main.humidity;
+        const vento = data.wind.speed;
+
+        const texto = `
+🌤 *Previsão do Tempo* 🌤
+━━━━━━━━━━━━━━━━━━━━
+📍 Cidade: ${nomeCidade}
+🌡 Temperatura: ${temp}°C
+🥵 Sensação térmica: ${sensacao}°C
+💧 Umidade: ${umidade}%
+💨 Vento: ${vento} km/h
+☁️ Condição: ${clima}
+━━━━━━━━━━━━━━━━━━━━
+        `.trim();
+
+        sock.sendMessage(jid, { text: texto });
+
+    } catch (err) {
+        console.error(err);
+        sock.sendMessage(jid, { 
+            text: '❌ Erro ao buscar informações do tempo.' 
+        });
+    }
+}
+
+     // ===== TEMPO =====
+if (comando === '.tempo') {
+    const partes = corpoMensagem.split(' ');
+    partes.shift(); // remove o comando
+    const cidade = partes.join(' ');
+
+    if (!cidade) {
+        return sock.sendMessage(jid, { 
+            text: '⚠️ Digite o nome de uma cidade.\nExemplo: *.tempo Paris*' 
+        });
+    }
+
+    const apiKey = '962e04d6f5d7b4870ce33864897770f6'; // 🔑 API Key
+    const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(cidade)}&appid=${apiKey}&units=metric&lang=pt_br`;
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (data.cod !== 200) {
+            return sock.sendMessage(jid, { 
+                text: `❌ Cidade não encontrada: *${cidade}*` 
+            });
+        }
+
+        const nomeCidade = data.name;
+        const pais = data.sys.country;
+        const descricao = data.weather[0].description;
+        const temp = data.main.temp;
+        const sensacao = data.main.feels_like;
+        const tempMin = data.main.temp_min;
+        const tempMax = data.main.temp_max;
+        const umidade = data.main.humidity;
+        const vento = data.wind.speed;
+
+        const resposta = `
+🌤️ *Previsão do tempo para ${nomeCidade}, ${pais}*
+━━━━━━━━━━━━━━━━━━
+🌡️ Temperatura: ${temp}°C
+🤗 Sensação: ${sensacao}°C
+📉 Mínima: ${tempMin}°C
+📈 Máxima: ${tempMax}°C
+💧 Umidade: ${umidade}%
+💨 Vento: ${vento} m/s
+☁️ Clima: ${descricao.charAt(0).toUpperCase() + descricao.slice(1)}
+━━━━━━━━━━━━━━━━━━
+        `.trim();
+
+        return sock.sendMessage(jid, { text: resposta });
+
+    } catch (err) {
+        console.error(err);
+        return sock.sendMessage(jid, { 
+            text: '❌ Erro ao buscar informações do tempo.' 
+        });
+    }
+}
+
+     // ===== CIDADE =====
+if (comando.startsWith('.cidade')) {
+    const textoMensagem = msg.message.conversation 
+        || msg.message.extendedTextMessage?.text 
+        || "";
+
+    // Remove o comando e pega só o nome
+    const nomeCidade = textoMensagem.replace(/^\.cidade\s*/i, "").trim();
+
+    if (!nomeCidade) {
+        return sock.sendMessage(jid, { 
+            text: "⚠️ Digite o nome de uma cidade. Exemplo: *.cidade Paris*" 
+        });
+    }
+
+    // Codifica o nome para URL (funciona com espaços e acentos)
+    const cidadeFormatada = encodeURIComponent(nomeCidade);
+
+    const url = `https://nominatim.openstreetmap.org/search?city=${cidadeFormatada}&format=json&addressdetails=1&extratags=1&limit=1`;
+
+    try {
+        const res = await fetch(url, { headers: { 'User-Agent': 'bulicabot' } });
+        const data = await res.json();
+
+        if (!data || data.length === 0) {
+            return sock.sendMessage(jid, { text: `⚠️ Cidade não encontrada: ${nomeCidade}` });
+        }
+
+        const cidade = data[0];
+        const nome = cidade.display_name.split(",")[0] || "Não informado";
+        const estado = cidade.address.state || "Não informado";
+        const pais = cidade.address.country || "Não informado";
+        const codigoPais = cidade.address.country_code?.toUpperCase() || "--";
+        const continente = continentes[codigoPais] || "🌐 Não identificado";
+        const tipo = cidade.type || "Não informado";
+
+        const populacao = cidade.extratags?.population || "Não disponível";
+        const area = cidade.extratags?.area || "Não disponível";
+        const timezone = cidade.extratags?.timezone || "Não disponível";
+
+        const latitude = cidade.lat;
+        const longitude = cidade.lon;
+        const mapaUrl = `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=12/${latitude}/${longitude}`;
+
+        const respostaCidade = `🏙️ *Cidade encontrada!*
+━━━━━━━━━━━━━━━━━━━━
+📍 *Nome:* ${nome}
+🏛️ *Estado/Região:* ${estado}
+🌍 *País:* ${pais} (${codigoPais})
+🗺️ *Continente:* ${continente}
+🏷️ *Tipo:* ${tipo}
+
+📊 *População:* ${populacao}
+📏 *Área:* ${area} km²
+⏳ *Fuso horário:* ${timezone}
+
+📌 *Coordenadas:*
+🔵 Latitude: ${latitude}
+🔵 Longitude: ${longitude}
+
+🌐 *Mapa:* ${mapaUrl}
+━━━━━━━━━━━━━━━━━━━━`;
+
+        sock.sendMessage(jid, { text: respostaCidade });
+    } catch (err) {
+        console.error("Erro no comando .cidade:", err);
+        sock.sendMessage(jid, { text: "❌ Erro ao buscar informações da cidade." });
+    }
+}
+
+     // ===== CNPJ (apenas Imperador/Dono) =====
+if (comando.startsWith('.cnpj')) {
+    const numero = senderId.replace(/\D/g, '');
+
+    // Garante que o texto existe
+    const texto = msg.message?.conversation || msg.message?.extendedTextMessage?.text || '';
+    const partes = texto.trim().split(/\s+/);
+    const args = partes.slice(1); // Tudo depois do comando
+
+    // Verifica se é o Imperador
+    if (numero !== imperadorNumero.replace(/\D/g, '')) {
+        return sock.sendMessage(jid, {
+            text: '❌ Este comando é exclusivo para o Imperador.'
+        });
+    }
+
+    if (!args[0]) {
+        return sock.sendMessage(jid, {
+            text: '❌ Envie o número do CNPJ.\nExemplo: *.cnpj 12345678000195*'
+        });
+    }
+
+    const cnpj = args[0].replace(/\D/g, '');
+    const api = `https://www.receitaws.com.br/v1/cnpj/${cnpj}`;
+
+    try {
+        const res = await fetch(api);
+        const data = await res.json();
+
+        if (data.status === 'ERROR') {
+            return sock.sendMessage(jid, {
+                text: '❌ CNPJ inválido ou não encontrado.'
+            });
+        }
+
+        let msg = `📜 *CONSULTA IMPERIAL AO CNPJ*\n━━━━━━━━━━━━━━\n`;
+        msg += `🏢 *Nome:* ${data.nome || 'N/A'}\n`;
+        msg += `🏛️ *Fantasia:* ${data.fantasia || 'N/A'}\n`;
+        msg += `📌 *Situação:* ${data.situacao || 'N/A'}\n`;
+        msg += `📅 *Abertura:* ${data.abertura || 'N/A'}\n`;
+        msg += `🌆 *Cidade:* ${data.municipio || 'N/A'}\n`;
+        msg += `🏴 *Estado:* ${data.uf || 'N/A'}\n`;
+        msg += `━━━━━━━━━━━━━━\n⚔️ *Consulta Finalizada com Sucesso*`;
+
+        await sock.sendMessage(jid, { text: msg });
+
+    } catch (error) {
+        console.error('Erro na API CNPJ:', error);
+        await sock.sendMessage(jid, {
+            text: '❌ Erro ao consultar o CNPJ. Tente novamente mais tarde.'
+        });
+    }
+}
+
+     // ===== RECORDES =====
+if (comando === '.recordes') {
+    if (!recordesData[jid] || recordesData[jid].length < 10) {
+        return sock.sendMessage(jid, { text: '⚠️ Poucas mensagens para calcular os recordes.' });
+    }
+
+    let mensagens = recordesData[jid];
+
+    // Contagem de mensagens por usuário
+    const contagemUsuarios = {};
+    mensagens.forEach(m => {
+        contagemUsuarios[m.autor] = (contagemUsuarios[m.autor] || 0) + 1;
+    });
+    const topFalador = Object.entries(contagemUsuarios).sort((a,b) => b[1] - a[1])[0];
+
+    // Palavra mais usada
+    const contagemPalavras = {};
+    mensagens.forEach(m => {
+        const palavras = m.texto.toLowerCase().split(/\s+/);
+        palavras.forEach(p => {
+            if (p.length > 3) contagemPalavras[p] = (contagemPalavras[p] || 0) + 1;
+        });
+    });
+    const palavraTop = Object.entries(contagemPalavras).sort((a,b) => b[1] - a[1])[0];
+
+    // Mensagem mais longa
+    let mensagemMaisLonga = mensagens.reduce((max, m) => m.texto.length > max.texto.length ? m : max);
+
+    // Maior uso de "k" (risadas)
+    const risadas = {};
+    mensagens.forEach(m => {
+        const countK = (m.texto.match(/k/gi) || []).length;
+        if (countK > (risadas[m.autor] || 0)) {
+            risadas[m.autor] = countK;
+        }
+    });
+    const topRisada = Object.entries(risadas).sort((a,b) => b[1] - a[1])[0];
+
+    // Usuário mais ativo na última semana
+    const seteDiasAtras = Date.now() - (7 * 24 * 60 * 60 * 1000);
+    const contagemSemana = {};
+    mensagens.forEach(m => {
+        if (m.timestamp >= seteDiasAtras) {
+            contagemSemana[m.autor] = (contagemSemana[m.autor] || 0) + 1;
+        }
+    });
+    const topSemana = Object.entries(contagemSemana).sort((a,b) => b[1] - a[1])[0] || ["Ninguém", 0];
+
+    const texto = `
+🏆 *RECORDES DO GRUPO* 🏆
+━━━━━━━━━━━━━━━━━━━━
+💬 *Maior falador:* ${nomeContato(topFalador[0], jid)} (${topFalador[1]} msgs)
+🔠 *Palavra mais usada:* "${palavraTop[0]}" (${palavraTop[1]} vezes)
+📏 *Mensagem mais longa:* "${mensagemMaisLonga.texto.slice(0,30)}..." (${mensagemMaisLonga.texto.length} caracteres)
+😂 *Maior risada:* ${nomeContato(topRisada[0], jid)} (${topRisada[1]} 'k')
+🔥 *Mais ativo da semana:* ${nomeContato(topSemana[0], jid)} (${topSemana[1]} msgs)
+━━━━━━━━━━━━━━━━━━━━
+`.trim();
+
+    sock.sendMessage(jid, { text: texto });
+}
+
+     // ===== MENU VIP =====
+if (comando === '.mnvip') {
+    if (!isVipOuImperador(senderId, jid)) {
+        return sock.sendMessage(jid, { 
+            text: '⚠️ *PLEBEIUS AUDET!* Este comando é reservado apenas para VIPs e Cargos Altos do Império. Solicite acesso ao Senado.'
+        });
+    }
+
+    const mnvip = `
+💎 👑 *MENU VIP* 👑 💎
+
+🔓 *Funções VIP & Cargos Altos:*
+• .mostrar — Revela texto/ mídia/figura apagada (Imperadores, Ditadores e Cônsules)
+• .apagada — Relatório de mensagens apagadas (Imperadores e Ditadores)
+• .exilio @ — Exila usuário (ignorado pelo bot)
+• .prender @ — Prende usuário (silencia comandos)
+• .listavip — Ranking especial dos VIPs
+• .resumo — Resumo detalhado do grupo
+• .liberar — Libera alguém do exílio/prisão
+
+🏛️ *Somente cargos altos*
+Imperador, Ditadores e Cônsules têm privilégios extras.
+
+⚔️ *Avē Joseph*
+`;
+    return sock.sendMessage(jid, { text: mnvip });
+}
+
+      // ===== LISTA VIP =====
+if (comando === '.listavip') {
+    let listaMsg = `🏛️ *L I S T A   V I P   D O   I M P É R I O* 🏛️`;
+
+    // Imperador Supremo
+    listaMsg += `\n━━━━━━━━━━━━━━━━━━━━━━━\n✨👑 *Imperador Supremo* (1)\n`;
+    listaMsg += `💎 ${nomeContato(imperadorNumero, jid)}`;
+
+    // Co-Imperadores
+    const coImps = Object.keys(coImperadores || {});
+    listaMsg += `\n━━━━━━━━━━━━━━━━━━━━━━━\n👑 *Co-Imperadores* (${coImps.length})\n`;
+    listaMsg += coImps.length
+        ? coImps.map(id => `⚜️ ${nomeContato(id, jid)}`).join('\n')
+        : '⚠️ Nenhum Co-Imperador nomeado';
+
+    // Ditadores
+    const dits = Object.keys(ditadores || {});
+    listaMsg += `\n━━━━━━━━━━━━━━━━━━━━━━━\n🏛️ *Ditadores* (${dits.length})\n`;
+    listaMsg += dits.length
+        ? dits.map(id => `🛡️ ${nomeContato(id, jid)}`).join('\n')
+        : '⚠️ Nenhum Ditador nomeado';
+
+    // Cônsules
+    const cons = Object.keys(consules || {});
+    listaMsg += `\n━━━━━━━━━━━━━━━━━━━━━━━\n⚔️ *Cônsules* (${cons.length})\n`;
+    listaMsg += cons.length
+        ? cons.map(id => `⚔️ ${nomeContato(id, jid)}`).join('\n')
+        : '⚠️ Nenhum Cônsul nomeado';
+
+    await sock.sendMessage(jid, { text: listaMsg });
+}
+
+      // ===== COMANDO RESUMO =====
+if (comando === '.resumo') {
+    (async () => {
+        const historico = mensagensGrupo[jid] || [];
+
+        // Agora só faz resumo com 50 ou mais mensagens
+        if (historico.length < 50) {
+            return sock.sendMessage(jid, { text: '⚠️ Poucas mensagens para fazer o resumo (mínimo 50).' });
+        }
+
+        // Pega últimas 800 mensagens no máximo
+        const ultimas = historico.slice(-800);
+
+        // Contagem de autores mais ativos
+        const contagem = {};
+        ultimas.forEach(m => contagem[m.autor] = (contagem[m.autor] || 0) + 1);
+
+        const topFaladores = Object.entries(contagem)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([user, count], i) => `${i+1}º ${nomeContato(user, jid)} (${count} msgs)`)
+            .join('\n');
+
+        // Palavras mais citadas
+        const palavras = ultimas.flatMap(m => m.conteudo.toLowerCase().split(/\s+/));
+        const contagemPalavras = {};
+        palavras.forEach(p => { if (p.length > 3) contagemPalavras[p] = (contagemPalavras[p] || 0) + 1; });
+
+        const topPalavras = Object.entries(contagemPalavras)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([palavra, count]) => `${palavra} (${count}x)`)
+            .join(', ');
+
+        const resumo = `📜 *BOLETIM IMPERIAL - ÚLTIMAS ${ultimas.length} MENSAGENS*
+━━━━━━━━━━━━━━━━━━━━━━
+🏆 *Top Faladores:*
+${topFaladores || 'Nenhum destaque'}
+
+🗣️ *Palavras Mais Citadas:*
+${topPalavras || 'Nada relevante'}
+
+⚔️ *Resumo Imperial:*
+Discussões, resenhas e tretas movimentaram o grupo.
+━━━━━━━━━━━━━━━━━━━━━━`;
+
+        await sock.sendMessage(jid, { text: resumo });
+    })();
+}
+
+      // ===== DONO =====
+if (comando === '.dono') {
+    const donoInfo = `
+👑 *IMPERADOR SUPREMO DO IMPÉRIO*
+
+🏛️ *Nome:* Joseph Mussolini
+📜 *Título:* Guardião da resenha
+📱 *Contato:* wa.me/33745594463
+⚔️ *Autoridade:* Comanda todos os cargos
+🛡️ *Missão:* Manter a ordem e a zoeira no Grupo
+
+📢 *Observação:* Respeite o Imperador, os ADMs e as regras ou enfrente o exílio 😏
+    `;
+    
+    return sock.sendMessage(jid, { text: donoInfo });
+}
+      // ===== COMANDO PERDÃO =====
+if (comando.startsWith('.perdao')) {
+    const quotedCtx = msg.message?.extendedTextMessage?.contextInfo || {};
+    const mentions = quotedCtx.mentionedJid || [];
+    const jid = msg.key.remoteJid;
+
+    if (mentions.length === 0) {
+        return sock.sendMessage(jid, { text: '⚠️ Marque a pessoa que receberá o perdão imperial!' });
+    }
+
+    const alvo = mentions[0];
+    if (!exilados[alvo]) {
+        return sock.sendMessage(jid, { 
+            text: `🤔 @${alvo.split('@')[0]} nem estava no exílio...`,
+            mentions: [alvo]
+        });
+    }
+
+    delete exilados[alvo];
+    salvarExilados();
+
+    await sock.sendMessage(jid, {
+        text: `🕊️ *PERDÃO IMPERIAL CONCEDIDO!*  
+@${alvo.split('@')[0]} foi retirado do *exílio* e agora pode voltar a falar e usar comandos.`,
+        mentions: [alvo]
+    });
+}
+
+      // ===== COMANDO EXÍLIO =====
+if (comando.startsWith('.exilio')) {
+    const quotedCtx = msg.message?.extendedTextMessage?.contextInfo || {};
+    const mentions = quotedCtx.mentionedJid || [];
+    const jid = msg.key.remoteJid;
+
+    if (mentions.length === 0) {
+        return sock.sendMessage(jid, { text: '⚠️ Marque a pessoa que será enviada ao exílio!' });
+    }
+
+    const alvo = mentions[0];
+    exilados[alvo] = true;
+    salvarExilados();
+
+    await sock.sendMessage(jid, {
+        text: `🌴⚔️ @${alvo.split('@')[0]} foi enviado para o *EXÍLIO DO GRUPO*!  
+🚫 Ele não poderá usar comandos enquanto permanecer banido.`,
+        mentions: [alvo]
+    });
+}
+
+      // ====== COMANDOS CO‑IMPERADOR ======
+
+// Adicionar Co‑Imperador
+if (comando.startsWith('.addimp')) {
+    if (!isImperador(senderId)) {
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador Supremo pode nomear um Co‑Imperador!' });
+    }
+    const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+    if (!alvo) return sock.sendMessage(jid, { text: '⚠️ Marque alguém para nomear como Co‑Imperador.' });
+
+    coImperadores[alvo] = true;
+    salvarArquivo('coImperadores', coImperadores);
+    sock.sendMessage(jid, { text: `👑 @${alvo.split('@')[0]} foi nomeado *CO‑IMPERADOR* do Império!`, mentions: [alvo] });
+}
+
+// Remover Co‑Imperador
+if (comando.startsWith('.rmimp')) {
+    if (!isImperador(senderId)) {
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador Supremo pode remover um Co‑Imperador!' });
+    }
+    const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+    if (!alvo) return sock.sendMessage(jid, { text: '⚠️ Marque o Co‑Imperador a ser removido.' });
+
+    delete coImperadores[alvo];
+    salvarArquivo('coImperadores', coImperadores);
+    sock.sendMessage(jid, { text: `⚠️ @${alvo.split('@')[0]} deixou de ser *CO‑IMPERADOR*!`, mentions: [alvo] });
+}
+
+// Dar permissão especial ao Co‑Imperador
+if (comando.startsWith('.dpimp')) {
+    if (!isImperador(senderId)) {
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador Supremo pode conceder permissões ao Co‑Imperador!' });
+    }
+    const alvo = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+    if (!alvo) return sock.sendMessage(jid, { text: '⚠️ Marque o Co‑Imperador para dar permissões.' });
+
+    // Aqui você pode definir permissões específicas se quiser
+    sock.sendMessage(jid, { text: `✅ @${alvo.split('@')[0]} recebeu permissões especiais de *CO‑IMPERADOR*!`, mentions: [alvo] });
+}
+
+      // ===== COMANDO .ds =====
+if (comando === '.ds') {
+    let stickerMsg = null;
+
+    // Verifica se está respondendo a uma figurinha
+    if (msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.stickerMessage) {
+        stickerMsg = msg.message.extendedTextMessage.contextInfo.quotedMessage;
+    }
+
+    // Verifica se a própria mensagem é figurinha
+    else if (msg.message?.stickerMessage) {
+        stickerMsg = msg.message;
+    }
+
+    // Se não achar figurinha
+    if (!stickerMsg) {
+        await sock.sendMessage(jid, { text: '⚠️ Envie ou responda a uma figurinha estática para converter em imagem.' });
+        return;
+    }
+
+    // Checa se não é figurinha animada
+    if (stickerMsg.stickerMessage.isAnimated) {
+        await sock.sendMessage(jid, { text: '⚠️ Não é possível converter figurinhas animadas em imagem.' });
+        return;
+    }
+
+    try {
+        const buffer = await downloadMediaMessage(
+            { message: stickerMsg },
+            'buffer',
+            {},
+            { logger: Pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
+        );
+
+        await sock.sendMessage(jid, {
+            image: buffer,
+            caption: '🖼️ Conversão concluída com sucesso!\nFigurinha transformada em imagem digna do Império. ⚔️'
+        });
+
+    } catch (err) {
+        console.error(err);
+        await sock.sendMessage(jid, { text: '❌ Erro ao converter figurinha. Tente novamente.' });
+    }
+}
+
+      // ===== MOSTRAR =====
+if (comando === '.mostrar') {
+    // Permissões — apenas Imperador, Ditador e Cônsul
+    if (!isImperador(senderId) && !isDitador(senderId) && !isConsul(senderId)) {
+        return sock.sendMessage(jid, { 
+            text: '⚠️ Apenas Imperador, Ditadores e Cônsules podem usar este comando.' 
+        });
+    }
+
+    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    if (!quoted) return sock.sendMessage(jid, { text: '⚠️ Responda uma mídia.' });
+
+    try {
+        const tipo = Object.keys(quoted)[0];
+        const conteudo = quoted[tipo];
+        const stream = await downloadContentFromMessage(conteudo, tipo.replace('Message','').toLowerCase());
+        let buffer = Buffer.from([]);
+        for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+        await sock.sendMessage(jid, { 
+            [tipo.replace('Message','').toLowerCase()]: buffer, 
+            caption: '🔓 Conteúdo desbloqueado' 
+        });
+    } catch {
+        return sock.sendMessage(jid, { text: '⚠️ Erro ao mostrar mídia.' });
+    }
+}
+
+      // ===== Comando .fiel =====
+if (comando.startsWith('.fiel')) {
+    let alvo = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] 
+            || msg.message?.extendedTextMessage?.contextInfo?.participant 
+            || senderId; // Se não marcou nem respondeu, pega o próprio autor
+
+    let fidelidade = Math.floor(Math.random() * 101);
+
+    // Respostas mais visuais e engraçadas
+    let respostas = [
+        { limite: 100, texto: "💖 *Fidelidade Lendária!*\n@NOME é mais fiel que guarda real britânico em frente ao Palácio! 🏰👑" },
+        { limite: 90, texto: "✨ *Quase Perfeição!*\n@NOME é fiel como cão de guarda que nem desvia o olhar! 🐕‍🦺" },
+        { limite: 80, texto: "😏 *Fiel, mas atento(a)!*\n@NOME é fiel... mas dá umas olhadas no cardápio 🍽️👀" },
+        { limite: 70, texto: "😉 *Na corda bamba!*\n@NOME é fiel, mas se o destino conspirar, pode rolar 👀🔥" },
+        { limite: 60, texto: "🤨 *Suspeito(a)!*\n@NOME está 60% fiel... 40% é 'amizade colorida' 👀💬" },
+        { limite: 50, texto: "😂 *Fiel por turnos!*\n@NOME é fiel de segunda a quinta, mas no fim de semana... 🤡🎉" },
+        { limite: 40, texto: "🔥 *Fiel no modo turbo... só pra bagunça!*\n@NOME some misteriosamente na sexta à noite 🤔🕵️" },
+        { limite: 30, texto: "🚩 *Atenção total!*\n@NOME é tão fiel quanto promessa de político antes da eleição 🗳️" },
+        { limite: 20, texto: "💔 *Risco extremo!*\n@NOME só é fiel à festa, só se for 🍻" },
+        { limite: 10, texto: "🤡 *Traição liberada!*\n@NOME já mandou DM pra metade da galáxia 🌌📩" },
+        { limite: 0, texto: "💀 *Infiel nível lendário!*\n@NOME KKKKKKK nem o Neymar trai tanto" }
+    ];
+
+    let respostaSelecionada = respostas.find(r => fidelidade >= r.limite)?.texto || "⚠️ Erro ao calcular fidelidade!";
+
+
+    respostaSelecionada = respostaSelecionada.replace(/@NOME/g, `@${alvo.split('@')[0]}`);
+
+    let textoFiel = `📜 *TESTE DE FIDELIDADE DO IMPÉRIO*\n━━━━━━━━━━━━━━━\n` +
+                    `🎯 Fidelidade: *${fidelidade}%*\n` +
+                    `━━━━━━━━━━━━━━━\n` +
+                    `${respostaSelecionada}\n` +
+                    `━━━━━━━━━━━━━━━`;
+
+    await sock.sendMessage(jid, { text: textoFiel, mentions: [alvo] });
+}
+
+       // ===== Comando .fofoca =====
+if (comando.startsWith('.fofoca')) {
+    const mensagensGrupo = contagemMensagens[jid] || {};
+    
+    // Pega top 10 mais ativos
+    const topAtivos = Object.entries(mensagensGrupo)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(item => item[0]);
+    
+    if (topAtivos.length < 2) {
+        await sock.sendMessage(jid, { text: '⚠️ Pouca atividade para criar fofoca.' });
+        return;
+    }
+
+    // Escolhe 2 aleatórios do top
+    const pessoa1 = topAtivos[Math.floor(Math.random() * topAtivos.length)];
+    let pessoa2;
+    do {
+        pessoa2 = topAtivos[Math.floor(Math.random() * topAtivos.length)];
+    } while (pessoa2 === pessoa1);
+
+    const fofocas = [
+        `💣 Boato forte: @${pessoa1.split('@')[0]} anda falando mal de @${pessoa2.split('@')[0]} pelas costas.`,
+        `🔥 @${pessoa1.split('@')[0]} e @${pessoa2.split('@')[0]} discutiram feio no privado... e não foi bonito.`,
+        `👀 Dizem que @${pessoa1.split('@')[0]} chamou @${pessoa2.split('@')[0]} de traíra do Império.`,
+        `🗡️ @${pessoa1.split('@')[0]} prometeu expor áudios de @${pessoa2.split('@')[0]} ainda essa semana.`,
+        `📜 @${pessoa1.split('@')[0]} fez um plano com metade do grupo contra @${pessoa2.split('@')[0]}...`,
+        `🔥 @${pessoa1.split('@')[0]} e @${pessoa2.split('@')[0]} brigaram feio por causa de uma figurinha.`,
+        `💔 @${pessoa1.split('@')[0]} disse que @${pessoa2.split('@')[0]} não merece o título que tem no Império.`,
+        `⚔️ @${pessoa1.split('@')[0]} tá tramando algo contra @${pessoa2.split('@')[0]}...`,
+        `📉 @${pessoa2.split('@')[0]} perdeu moral depois do que @${pessoa1.split('@')[0]} espalhou.`,
+        `👑 O Imperador está sabendo de algo entre @${pessoa1.split('@')[0]} e @${pessoa2.split('@')[0]}...`
+    ];
+
+    const fofocaEscolhida = fofocas[Math.floor(Math.random() * fofocas.length)];
+
+    await sock.sendMessage(jid, { 
+        text: fofocaEscolhida,
+        mentions: [pessoa1, pessoa2] 
+    });
+}
+
+        // ===== LEIS DO IMPÉRIO =====
+const fs = require('fs');
+const caminhoLeis = './leisImperio.json';
+
+// Carregar leis
+let leisImperio = [];
+if (fs.existsSync(caminhoLeis)) {
+    leisImperio = JSON.parse(fs.readFileSync(caminhoLeis));
+}
+
+// Salvar leis
+function salvarLeis() {
+    fs.writeFileSync(caminhoLeis, JSON.stringify(leisImperio, null, 2));
+}
+
+// ====== Comandos ======
+
+// Adicionar Lei
+if (comando.startsWith('.addlei')) {
+    if (!isImperador(senderId) && !isConsul(senderId)) {
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador e Cônsules podem criar leis.' });
+    }
+
+    const textoLei = comando.replace('.addlei', '').trim();
+    if (!textoLei) return sock.sendMessage(jid, { text: '⚠️ Digite o texto da lei.' });
+
+    leisImperio.push({
+        texto: textoLei,
+        autor: nomeContato(senderId, jid),
+        data: new Date().toLocaleString('pt-BR')
+    });
+    salvarLeis();
+
+    return sock.sendMessage(jid, { text: `📜 *Lei criada:*\n"${textoLei}"\nAprovada por: ${nomeContato(senderId, jid)}` });
+}
+
+// Remover Lei
+if (comando.startsWith('.rmlei')) {
+    if (!isImperador(senderId) && !isConsul(senderId)) {
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador e Cônsules podem remover leis.' });
+    }
+
+    const index = parseInt(comando.replace('.rmlei', '').trim()) - 1;
+    if (isNaN(index) || index < 0 || index >= leisImperio.length) {
+        return sock.sendMessage(jid, { text: '⚠️ Número inválido da lei.' });
+    }
+
+    const removida = leisImperio.splice(index, 1);
+    salvarLeis();
+
+    return sock.sendMessage(jid, { text: `🗑️ Lei removida: "${removida[0].texto}"` });
+}
+
+// Listar Leis
+if (comando === '.leis') {
+    if (leisImperio.length === 0) {
+        return sock.sendMessage(jid, { text: '⚠️ Nenhuma lei no Império.' });
+    }
+
+    let lista = `📜 *Leis do Império* 📜\n━━━━━━━━━━━━━━━\n`;
+    leisImperio.forEach((lei, i) => {
+        lista += `${i + 1}. "${lei.texto}"\n   🏛 Autor: ${lei.autor} — 📅 ${lei.data}\n\n`;
+    });
+
+    return sock.sendMessage(jid, { text: lista });
+}
+
+        // ===== ADD CÔNSUL =====
+if (comando.startsWith('.addconsul')) {
+    if (!isImperador(senderId))
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador pode nomear Cônsules.' });
+
+    const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+    if (!mentioned || mentioned.length === 0)
+        return sock.sendMessage(jid, { text: '⚠️ Mencione quem será nomeado Cônsul.' });
+
+    mentioned.forEach(u => consules[u] = true);
+    salvarCargo('consules', consules);
+
+    return sock.sendMessage(jid, { text: `🏛️ ${mentioned.map(u => nomeContato(u, jid)).join(', ')} agora é Cônsul do Império!` });
+}
+
+// ===== REMOVER CÔNSUL =====
+if (comando.startsWith('.rmconsul')) {
+    if (!isImperador(senderId))
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador pode destituir Cônsules.' });
+
+    const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+    if (!mentioned || mentioned.length === 0)
+        return sock.sendMessage(jid, { text: '⚠️ Mencione o Cônsul a ser destituído.' });
+
+    mentioned.forEach(u => delete consules[u]);
+    salvarCargo('consules', consules);
+
+    return sock.sendMessage(jid, { text: `🏛️ ${mentioned.map(u => nomeContato(u, jid)).join(', ')} foi destituído do cargo de Cônsul!` });
+}
+
+// ===== ADD DITADOR =====
+if (comando.startsWith('.addditador')) {
+    if (!isImperador(senderId))
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador pode nomear Ditadores.' });
+
+    const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+    if (!mentioned || mentioned.length === 0)
+        return sock.sendMessage(jid, { text: '⚠️ Mencione quem será nomeado Ditador.' });
+
+    mentioned.forEach(u => ditadores[u] = true);
+    salvarCargo('ditadores', ditadores);
+
+    return sock.sendMessage(jid, { text: `⚔️ ${mentioned.map(u => nomeContato(u, jid)).join(', ')} agora é Ditador do Império!` });
+}
+
+// ===== REMOVER DITADOR =====
+if (comando.startsWith('.rmditador')) {
+    if (!isImperador(senderId))
+        return sock.sendMessage(jid, { text: '⚠️ Apenas o Imperador pode destituir Ditadores.' });
+
+    const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+    if (!mentioned || mentioned.length === 0)
+        return sock.sendMessage(jid, { text: '⚠️ Mencione o Ditador a ser destituído.' });
+
+    mentioned.forEach(u => delete ditadores[u]);
+    salvarCargo('ditadores', ditadores);
+
+    return sock.sendMessage(jid, { text: `⚔️ ${mentioned.map(u => nomeContato(u, jid)).join(', ')} foi destituído do cargo de Ditador!` });
+}
+
+        // ===== FIGURINHA (.s estável e animada) =====
+if (comando.startsWith('.s')) {
+    const fs = require('fs');
+    const path = require('path');
+    const { exec } = require('child_process');
+
+    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const jid = msg.key.remoteJid;
+    const tempDir = path.join(__dirname, 'temp');
+
+    // Garante que a pasta temp existe
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir);
+
+    const inputPath = path.join(tempDir, 'temp_input');
+    const outputPath = path.join(tempDir, 'temp_output.webp');
+
+    try {
+        // Verifica se é imagem ou vídeo
+        if (!quoted) {
+            return sock.sendMessage(jid, { text: '⚠️ Responda uma imagem ou vídeo para criar figurinha.' });
+        }
+
+        const tipo = Object.keys(quoted)[0];
+        const conteudo = quoted[tipo];
+        const stream = await downloadContentFromMessage(conteudo, tipo.includes('video') ? 'video' : 'image');
+        let buffer = Buffer.from([]);
+        for await (const chunk of stream) {
+            buffer = Buffer.concat([buffer, chunk]);
+        }
+        fs.writeFileSync(inputPath, buffer);
+
+        // Monta comando ffmpeg adaptado
+        let ffmpegCmd;
+        if (tipo.includes('video')) {
+            // Para vídeos (stickers animadas)
+            ffmpegCmd = `ffmpeg -y -i ${inputPath} -vf "scale=512:512:force_original_aspect_ratio=increase,crop=512:512,fps=15" -vcodec libwebp -lossless 0 -qscale 80 -preset default -loop 0 -an -vsync 0 ${outputPath}`;
+        } else {
+            // Para imagens (stickers estáticas)
+            ffmpegCmd = `ffmpeg -y -i ${inputPath} -vf "scale=512:512:force_original_aspect_ratio=increase,crop=512:512" -vcodec libwebp -lossless 1 -qscale 100 -preset default -an -vsync 0 ${outputPath}`;
+        }
+
+        exec(ffmpegCmd, async (err) => {
+            if (err) {
+                console.error('Erro FFMPEG:', err);
+                return sock.sendMessage(jid, { text: '❌ Erro ao converter figurinha.' });
+            }
+            const stickerBuffer = fs.readFileSync(outputPath);
+            await sock.sendMessage(jid, {
+                sticker: stickerBuffer,
+                packname: "Joseph X Imperador",
+                author: "Joseph Ditador"
+            });
+
+            // Apaga arquivos temporários
+            fs.unlinkSync(inputPath);
+            fs.unlinkSync(outputPath);
+        });
+
+    } catch (err) {
+        console.error(err);
+        sock.sendMessage(jid, { text: '❌ Erro ao criar figurinha.' });
+    }
+}
+
+        // ====== ADD RESENHA ======
+if (comando === '.addresenha') {
+    if (!resenhasGerais[jid]) resenhasGerais[jid] = [];
+    if (!resenhasIndividuais[jid]) resenhasIndividuais[jid] = {};
+
+    const quoted = msg.message?.extendedTextMessage?.contextInfo;
+    if (!quoted?.quotedMessage) {
+        return sock.sendMessage(jid, { text: '⚠️ Responda à mensagem que quer salvar.' });
+    }
+
+    const autor = quoted.participant;
+    const conteudo = quoted.quotedMessage?.conversation || quoted.quotedMessage?.extendedTextMessage?.text || 'Mensagem desconhecida';
+
+    // Salva na lista geral
+    resenhasGerais[jid].push({ autor, conteudo });
+
+    // Salva na lista individual
+    if (!resenhasIndividuais[jid][autor]) resenhasIndividuais[jid][autor] = [];
+    resenhasIndividuais[jid][autor].push(conteudo);
+
+    fs.writeFileSync('./resenhasGerais.json', JSON.stringify(resenhasGerais, null, 2));
+    fs.writeFileSync('./resenhasIndividuais.json', JSON.stringify(resenhasIndividuais, null, 2));
+
+    return sock.sendMessage(jid, { text: '✅ Resenha salva com sucesso!' });
+}
+
+// ====== MOSTRAR RESENHAS GERAIS ======
+if (comando === '.resenha') {
+    if (!resenhasGerais[jid] || resenhasGerais[jid].length === 0) {
+        return sock.sendMessage(jid, { text: '⚠️ Nenhuma resenha geral encontrada.' });
+    }
+
+    let texto = '🔥 *RESENHAS DO GRUPO* 🔥\n\n';
+    resenhasGerais[jid].slice(-5).forEach(r => {
+        texto += `@${r.autor.split('@')[0]} 🎤 largou essa: "${r.conteudo}"\n\n`;
+    });
+
+    return sock.sendMessage(jid, { text: texto, mentions: resenhasGerais[jid].map(r => r.autor) });
+}
+
+// ====== MOSTRAR RESENHAS INDIVIDUAIS ======
+if (comando.startsWith('.resenha ')) {
+    const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid;
+    if (!mentioned || mentioned.length === 0) return sock.sendMessage(jid, { text: '⚠️ Marque alguém.' });
+
+    const alvo = mentioned[0];
+    if (!resenhasIndividuais[jid]?.[alvo] || resenhasIndividuais[jid][alvo].length === 0) {
+        return sock.sendMessage(jid, { text: `⚠️ Nenhuma resenha encontrada para @${alvo.split('@')[0]}`, mentions: [alvo] });
+    }
+
+    let texto = `🔥 *RESENHAS DE @${alvo.split('@')[0]}* 🔥\n\n`;
+    resenhasIndividuais[jid][alvo].slice(-5).forEach(res => {
+        texto += `💬 "${res}"\n\n`;
+    });
+
+    return sock.sendMessage(jid, { text: texto, mentions: [alvo] });
+}
+
+// ====== LIMPAR RESENHAS GERAIS ======
+if (comando === '.limparresenha') {
+    if (resenhasGerais[jid]) resenhasGerais[jid] = [];
+
+    fs.writeFileSync('./resenhasGerais.json', JSON.stringify(resenhasGerais, null, 2));
+
+    return sock.sendMessage(jid, { text: '🧹 Resenhas gerais limpas com sucesso! As individuais continuam intactas.' });
+}
+
+        // ===== ADDNOME =====
+        if (comando.startsWith('.addnome me')) {
+            const nome = text.split(' ').slice(2).join(' ');
+            if (!agenda[jid]) agenda[jid] = {};
+            agenda[jid][senderId] = nome;
+            salvarArquivo('agenda', agenda);
+            return sock.sendMessage(jid, { text: `✅ Nome próprio salvo: *${nome}*` });
+        }
+        if (comando.startsWith('.addnome')) {
+            const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+            if (!mentioned || mentioned.length === 0) return sock.sendMessage(jid, { text: '⚠️ Marque alguém.' });
+            const alvo = mentioned[0];
+            const nome = text.split(' ').slice(2).join(' ');
+            if (!agenda[jid]) agenda[jid] = {};
+            agenda[jid][alvo] = nome;
+            salvarArquivo('agenda', agenda);
+            return sock.sendMessage(jid, { text: `✅ Nome salvo para ${nomeContato(alvo, jid)}` });
+        }
+
+        // ===== DELNOME ME =====
+if (comando === '.delnome me') {
+  if (agenda[jid] && agenda[jid][senderId]) {
+    delete agenda[jid][senderId];
+    salvarArquivo('agenda', agenda);
+    return sock.sendMessage(jid, { text: '🗑️ Nome removido.' });
+  }
+  return sock.sendMessage(jid, { text: '⚠️ Você não tem nome salvo.' });
+}
+
+// ===== DELNOME @USUÁRIO =====
+if (comando.startsWith('.delnome ')) {
+  // apenas VIPs/Cônsules (vips) ou Imperador podem usar
+  if (!isVipOuImperador(senderId, jid)) {
+    return sock.sendMessage(jid, { text: '⚠️ Apenas Cônsules/Reis podem remover nomes de outros.' });
+  }
+
+  const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+  if (!mentioned || mentioned.length === 0) {
+    return sock.sendMessage(jid, { text: '⚠️ Mencione quem deseja remover o nome.' });
+  }
+
+  let removidos = [];
+  mentioned.forEach(u => {
+    if (agenda[jid] && agenda[jid][u]) {
+      delete agenda[jid][u];
+      removidos.push(u);
+    }
+  });
+
+  if (removidos.length) {
+    salvarArquivo('agenda', agenda);
+    return sock.sendMessage(jid, {
+      text: `🗑️ Nomes removidos de:\n${removidos.map(u => `• ${nomeContato(u, jid)}`).join('\n')}`,
+      mentions: removidos
+    });
+  } else {
+    return sock.sendMessage(jid, { text: '⚠️ Nenhum desses usuários tinha nome salvo.' });
+  }
+}
+
+        // ===== AUSENTE =====
+if (comando.startsWith('.ausente')) {
+    const motivo = text.split(' ').slice(1).join(' ') || "Sem motivo";
+    const horaInicio = new Date();
+    ausentes[senderId] = {
+        motivo,
+        inicio: horaInicio.toISOString() // salva data em formato legível
+    };
+    salvarArquivo('ausentes', ausentes);
+
+    const dataFormatada = horaInicio.toLocaleDateString('pt-BR');
+    const horaFormatada = horaInicio.toLocaleTimeString('pt-BR');
+
+    return sock.sendMessage(jid, { 
+        text: `🚪 ${nomeContato(senderId, jid)} está ausente\n📅 Desde: ${dataFormatada} às ${horaFormatada}\n💬 Motivo: ${motivo}` 
+    });
+}
+
+if (comando === '.voltei') {
+    if (ausentes[senderId]) {
+        const inicio = new Date(ausentes[senderId].inicio);
+        const fim = new Date();
+        const tempoAusenteMs = fim - inicio;
+
+        const horas = Math.floor(tempoAusenteMs / (1000 * 60 * 60));
+        const minutos = Math.floor((tempoAusenteMs / (1000 * 60)) % 60);
+        const segundos = Math.floor((tempoAusenteMs / 1000) % 60);
+
+        delete ausentes[senderId];
+        salvarArquivo('ausentes', ausentes);
+
+        return sock.sendMessage(jid, { 
+            text: `✅ ${nomeContato(senderId, jid)} voltou!\n🕒 Tempo ausente: ${horas}h ${minutos}m ${segundos}s` 
+        });
+    } else {
+        return sock.sendMessage(jid, { 
+            text: `⚠️ Você não estava marcado como ausente.` 
+        });
+    }
+}
+
+// ===== VERIFICAR AUSENTES QUANDO MENCIONAR =====
+if (msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.length > 0) {
+    const mencionados = msg.message.extendedTextMessage.contextInfo.mentionedJid;
+    mencionados.forEach(m => {
+        if (ausentes[m]) {
+            const inicio = new Date(ausentes[m].inicio);
+            const dataAusencia = inicio.toLocaleDateString('pt-BR');
+            const horaAusencia = inicio.toLocaleTimeString('pt-BR');
+            const motivo = ausentes[m].motivo;
+
+            sock.sendMessage(jid, { 
+                text: `⚠️ ${nomeContato(m, jid)} está ausente!\n📅 Desde: ${dataAusencia} às ${horaAusencia}\n💬 Motivo: ${motivo}` 
+            });
+        }
+    });
+}
+
+        // ===== STATUS DO IMPÍRIO (BOT) =====
+if (comando === '.bot') {
+    // Permissão: apenas Cônsules (VIPs), Reis e Imperador
+    if (!isVipOuImperador(senderId, jid)) {
+        return sock.sendMessage(jid, {
+            text: '⚠️ *Apenas Cônsules, Reis e o Imperador podem consultar o status do Império.*'
+        });
+    }
+
+    // 1) UPTIME
+    const upSec = process.uptime();
+    const dias = Math.floor(upSec / 86400);
+    const horas = Math.floor((upSec % 86400) / 3600);
+    const mins = Math.floor((upSec % 3600) / 60);
+    const secs = Math.floor(upSec % 60);
+    const uptime = `${dias ? dias + 'd ' : ''}${horas}h ${mins}m ${secs}s`;
+
+    // 2) AMBIENTE
+    const os = require('os');
+    const sistema = `${os.type()} ${os.release()} (${os.arch()})`;
+    const nodeVer = process.version;
+    const baileysVer = require('@whiskeysockets/baileys/package.json').version;
+
+    // 3) USO DE RECURSOS
+    const memoria = (process.memoryUsage().rss / 1024 / 1024).toFixed(2);
+
+    // 4) MÉTRICAS DO BOT (com fallback para sock.chats)
+    const gruposCount = Object.keys(await sock.groupFetchAllParticipating()).length;
+    const chatsCount = sock.chats
+        ? Object.keys(sock.chats).length
+        : 0;
+    const comandosTotal = Object.values(usoComandos).reduce((a, b) => a + b, 0);
+
+    // 5) DATA/HORA LOCAL
+    const agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+
+    // Monta a mensagem final
+    let statusMsg = `
+🏛️ *RELATÓRIO IMPERIAL DO BOT*
+─────────────────────────
+👑 *Imperador:* ${nomeContato(imperadorNumero, jid)}
+📅 *Data/Hora:* ${agora}
+⏳ *Uptime:* ${uptime}
+─────────────────────────
+🏰 *Grupos Participando:* ${gruposCount}
+💬 *Conversas no Cache:* ${chatsCount}
+📨 *Comandos Executados:* ${comandosTotal}
+─────────────────────────
+🧠 *Memória:* ${memoria} MB
+⚙️ *Node.js:* ${nodeVer}
+📡 *Baileys:* v${baileysVer}
+💻 *SO:* ${sistema}
+─────────────────────────
+⚔️ *O Império segue firme e glorioso!*
+`;
+    return sock.sendMessage(jid, { text: statusMsg });
+}
+
+        // ===== RESENHA =====
+if (comando === '.addresenha') {
+    if (!msg.message.extendedTextMessage?.contextInfo?.quotedMessage) {
+        return sock.sendMessage(jid, { text: '⚠️ Responda a mensagem que quer salvar como resenha.' });
+    }
+
+    const quotedMsg = msg.message.extendedTextMessage.contextInfo;
+    const autorId = quotedMsg.participant;
+    const textoResenha = quotedMsg.quotedMessage.conversation || quotedMsg.quotedMessage.extendedTextMessage?.text;
+
+    if (!textoResenha) {
+        return sock.sendMessage(jid, { text: '⚠️ Não consegui capturar o texto da resenha.' });
+    }
+
+    if (!resenhas[jid]) resenhas[jid] = [];
+    resenhas[jid].push({
+        autor: autorId,
+        conteudo: textoResenha,
+        data: new Date().toLocaleString('pt-BR')
+    });
+
+    salvarArquivo('resenhas', resenhas);
+    return sock.sendMessage(jid, { text: '✅ Resenha salva com sucesso!' });
+}
+
+if (comando === '.resenha') {
+    if (!resenhas[jid] || resenhas[jid].length === 0) {
+        return sock.sendMessage(jid, { text: '⚠️ Nenhuma resenha registrada ainda.' });
+    }
+
+    const ultimas = resenhas[jid].slice(-10);
+    const frasesAleatorias = [
+        '🎤 largou essa:',
+        '💎 mandou essa pérola:',
+        '🔥 dropou essa:',
+        '🤣 largou essa bomba:',
+        '📢 mandou essa resenha:'
+    ];
+
+    let textoResposta = '🔥 *RESENHAS DO GRUPO* 🔥\n\n';
+    ultimas.forEach(r => {
+        const frase = frasesAleatorias[Math.floor(Math.random() * frasesAleatorias.length)];
+        textoResposta += `@${r.autor.split('@')[0]} ${frase} "${r.conteudo}"\n\n`;
+    });
+
+    return sock.sendMessage(jid, {
+        text: textoResposta,
+        mentions: ultimas.map(r => r.autor)
+    });
+}
+
+        // ===== APAGADA =====
+if (comando === '.apagada') {
+    // Permissões
+    if (!isImperador(senderId) && !isConsul(senderId) && !isRei(senderId)) {
+        return sock.sendMessage(jid, {
+            text: '⚠️ Apenas o Imperadores e Ditadores podem usar este comando.'
+        });
+    }
+
+    const apg = apagadas[jid] || [];
+    if (apg.length === 0) {
+        return sock.sendMessage(jid, {
+            text: '⚠️ Nenhuma mensagem apagada registrada.'
+        });
+    }
+
+    // Filtragem de acordo com a hierarquia
+    const filtradas = apg.filter(item => {
+        if (isImperador(senderId)) return true;
+        if (isConsul(senderId)) return item.user !== imperadorNumero;
+        if (isRei(senderId)) return !isConsul(item.user) && item.user !== imperadorNumero;
+        return false;
+    });
+
+    if (filtradas.length === 0) {
+        return sock.sendMessage(jid, {
+            text: '⚠️ Nenhuma mensagem apagada disponível para você.'
+        });
+    }
+
+    // Montagem do relatório
+    let relatorio = `📜 *RELATÓRIO IMPERIAL DE MENSAGENS APAGADAS*\n━━━━━━━━━━━━━━━━━━━━━━━\n`;
+
+    for (const item of filtradas.slice(-5)) {
+        const nomeAutor = nomeContato(item.user, jid);
+        const original = cacheMensagens[item.msgId];
+
+        relatorio += `🗡️ *${nomeAutor}* apagou uma mensagem\n`;
+
+        if (original && original.message) {
+            // Texto
+            if (original.message.conversation || original.message.extendedTextMessage) {
+                const texto = original.message.conversation || original.message.extendedTextMessage?.text || '[Texto indisponível]';
+                relatorio += `💬 Conteúdo: ${texto}\n`;
+            }
+            // Mídia
+            else {
+                relatorio += `📂 Conteúdo: Mídia apagada (reenviada abaixo)\n`;
+                await sock.sendMessage(jid, { forward: original });
+            }
+        } else {
+            relatorio += `⚠️ Conteúdo indisponível (não está mais no cache)\n`;
+        }
+        relatorio += `━━━━━━━━━━━━━━━━━━━━━━━\n`;
+    }
+
+    relatorio += `🏛️ *Fim do relatório imperial.*`;
+    await sock.sendMessage(jid, { text: relatorio });
+
+    // Limpa histórico só do grupo
+    apagadas[jid] = [];
+    salvarArquivo('apagadas', apagadas);
+}
+
+        // ===== MARCAÇÃO =====
+if (comando === '.marcacao') {
+  // Pega todas as marcações desse chat para quem chamou
+  const todas = marcacoes[jid]?.[senderId] || [];
+  if (!todas.length) {
+    return sock.sendMessage(jid, { text: '⚠️ Você não tem marcações novas.' });
+  }
+
+  // Remove duplicatas (mesmo from, content e time)
+  const unicas = Array.from(
+    new Map(
+      todas.map(m => [
+        `${m.from}|${m.content}|${m.time}`,
+        m
+      ])
+    ).values()
+  );
+
+  // Pega só as últimas 10
+  const ultimas = unicas.slice(-10);
+
+  // Monta resposta
+  const linhas = ultimas.map(m => {
+    const quem = nomeContato(m.from, jid);
+    const horario = new Date(m.time).toLocaleString('pt-BR', {
+      dateStyle: 'short', timeStyle: 'short'
+    });
+    return `📌 *@${quem}* te marcou:\n> "${m.content}"\n🕒 ${horario}`;
+  }).join('\n\n');
+
+  const header = `🔖 *Suas Marcações* (${ultimas.length})\n━━━━━━━━━━━━━━\n`;
+  const texto  = header + linhas;
+
+  // Limpa as marcações exibidas
+  marcacoes[jid][senderId] = [];
+  salvarArquivo('marcacoes', marcacoes);
+
+  // Envia, mencionando quem marcou
+  const mentions = ultimas.map(m => m.from).filter((v, i, a) => a.indexOf(v) === i);
+  return sock.sendMessage(jid, {
+    text: texto,
+    mentions
+  });
+}
+
+        // ===== PERFIL =====
+if (comando.startsWith('.perfil')) {
+    const quotedCtx = msg.message.extendedTextMessage?.contextInfo || {};
+    const mentions  = quotedCtx.mentionedJid || [];
+    const isReply   = !!quotedCtx.quotedMessage;
+    const repliedId = quotedCtx.participant;
+
+    let alvo = senderId;
+    if (mentions.length > 0) {
+        alvo = mentions[0];
+    } else if (isReply) {
+        alvo = repliedId;
+    }
+
+    let perfilPic;
+    try {
+        perfilPic = await sock.profilePictureUrl(alvo, 'image');
+    } catch {
+        perfilPic = null; // sem foto
+    }
+
+    const mensagensEnviadas = contagemMensagens[jid]?.[alvo] || 0;
+
+    // Rank no grupo
+    const ranking = Object.entries(contagemMensagens[jid] || {})
+        .map(([user, msgs]) => ({ user, msgs }))
+        .sort((a, b) => b.msgs - a.msgs);
+    const rankPosicao = ranking.findIndex(r => r.user === alvo) + 1 || 'N/A';
+
+    // Última atividade formatada
+    let ultimaAtividade = ultimasMensagens[alvo]
+        ? new Date(ultimasMensagens[alvo]).toLocaleString('pt-BR', {
+            day: '2-digit', month: 'short', year: 'numeric',
+            hour: '2-digit', minute: '2-digit'
+        }).replace(/\//g, ' ').replace(':', 'h')
+        : 'Nunca';
+
+    const atividade = mensagensEnviadas > 15000 ? '🔥 Muito Alta'
+                    : mensagensEnviadas > 8000  ? '🔥 Alta'
+                    : mensagensEnviadas > 3000  ? '📊 Média'
+                    :                             '❄️ Baixa';
+
+    // ===== Hierarquia verdadeira =====
+    let cargo;
+    if (alvo === imperadorNumero) cargo = '👑 IMPERADOR SUPREMO';
+    else if (coImperadores?.[alvo]) cargo = '👑 CO‑IMPERADOR';
+    else if (ditadores?.[alvo])     cargo = '🏛️ DITADOR';
+    else if (consules?.[alvo])      cargo = '⚔️ CÔNSUL';
+    else                            cargo = '🏛 PLEBEU';
+
+    // Stats aleatórios
+    const rand100 = () => Math.floor(Math.random() * 101);
+    const beleza      = rand100();
+    const forca       = rand100();
+    const sorte       = rand100();
+    const corno       = rand100();
+    const felicidade  = rand100();
+    const tristeza    = rand100();
+
+    const barra = v => {
+        const total = 10;
+        const cheios = Math.floor(v / 10);
+        return '▰'.repeat(cheios) + '▱'.repeat(total - cheios) + ` ${v}%`;
+    };
+
+    const texto =
+`${cargo}
+
+🧍 Usuário: @${alvo.split('@')[0]}
+💬 Mensagens: ${mensagensEnviadas}
+🏆 Rank no grupo: ${rankPosicao}º
+🕒 Última atividade: ${ultimaAtividade}
+📊 Atividade: ${atividade}
+
+💎 Beleza:     ${barra(beleza)}
+⚔️ Força:      ${barra(forca)}
+🍀 Sorte:      ${barra(sorte)}
+💔 Corno:      ${barra(corno)}
+😊 Felicidade: ${barra(felicidade)}
+😢 Tristeza:   ${barra(tristeza)}
+
+${cargo === '👑 IMPERADOR SUPREMO'
+    ? '👑 Você é o Imperador Supremo'
+    : cargo === '👑 CO‑IMPERADOR'
+      ? '👑 Governante conjunto com o Imperador Supremo'
+      : cargo === '🏛️ DITADOR'
+        ? '⚡ Líder absoluto sob o Imperador'
+        : cargo === '⚔️ CÔNSUL'
+          ? '🏛 Cônsul do Império'
+          : '🏛 Plebeu do Império'}`;
+
+    if (perfilPic) {
+        await sock.sendMessage(jid, {
+            image:   { url: perfilPic },
+            caption: texto,
+            mentions:[alvo]
+        });
+    } else {
+        await sock.sendMessage(jid, {
+            text:     texto,
+            mentions: [alvo]
+        });
+    }
+}
+
+        // ===== GRUPO (Versão Imperador Supremo + Co-Imperador) =====
+if (comando === '.grupo') {
+  const metadata = await sock.groupMetadata(jid);
+  const fotoUrl = await sock.profilePictureUrl(jid, 'image').catch(() => null);
+
+  // Dono do grupo
+  const ownerId = metadata.owner || 'Desconhecido';
+  const donoNome = nomeContato(ownerId, jid, metadata);
+
+  // Admins
+  const adminIds = metadata.participants
+    .filter(p => p.admin && p.id !== ownerId)
+    .map(p => p.id);
+  const adminsLabel = adminIds.length
+    ? adminIds.map(id => `⭐ ${nomeContato(id, jid, metadata)}`).join('\n')
+    : 'Nenhum administrador';
+
+  // Co-Imperadores
+  const coImperadoresIds = Object.keys(coImperadores || {})
+    .filter(id => metadata.participants.some(p => p.id === id));
+  const coImperadoresLabel = coImperadoresIds.length
+    ? coImperadoresIds.map(id => `👑 ${nomeContato(id, jid, metadata)}`).join('\n')
+    : 'Nenhum Co‑Imperador';
+
+  // Ditadores
+  const ditadoresIds = Object.keys(ditadores || {})
+    .filter(id => metadata.participants.some(p => p.id === id));
+  const ditadoresLabel = ditadoresIds.length
+    ? ditadoresIds.map(id => `⚡ ${nomeContato(id, jid, metadata)}`).join('\n')
+    : 'Nenhum Ditador';
+
+  // Cônsules
+  const consulesIds = Object.keys(consules || {})
+    .filter(id => metadata.participants.some(p => p.id === id));
+  const consulesLabel = consulesIds.length
+    ? consulesIds.map(id => `🏛️ ${nomeContato(id, jid, metadata)}`).join('\n')
+    : 'Nenhum Cônsul';
+
+  // Link do grupo
+  let convite = 'Indisponível';
+  try {
+    const inviteCode = await sock.groupInviteCode(jid);
+    convite = `https://chat.whatsapp.com/${inviteCode}`;
+  } catch (err) {
+    convite = '⚠️ Sem permissão para gerar link';
+  }
+
+  const criadoEm = new Date(metadata.creation * 1000)
+    .toLocaleString('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
+
+  // Monta legenda
+  const legenda = `
+🏰 *RELATÓRIO DO IMPÉRIO* 🏰
+━━━━━━━━━━━━━━━━━━━━━━
+👑 *Imperador Supremo:* ${nomeContato(imperadorNumero, jid)}
+👑 *Co‑Imperadores (${coImperadoresIds.length}):*
+${coImperadoresLabel}
+
+⚡ *Ditadores (${ditadoresIds.length}):*
+${ditadoresLabel}
+
+🏛️ *Cônsules (${consulesIds.length}):*
+${consulesLabel}
+
+⭐ *Administradores (${adminIds.length}):*
+${adminsLabel}
+
+📜 *Nome:* ${metadata.subject}
+📅 *Criado em:* ${criadoEm}
+👥 *Membros:* ${metadata.participants.length}
+
+🔗 *Link:*
+${convite}
+━━━━━━━━━━━━━━━━━━━━━━
+`.trim();
+
+  const mentions = [
+    ownerId,
+    ...adminIds,
+    ...coImperadoresIds,
+    ...ditadoresIds,
+    ...consulesIds
+  ].filter((v, i, a) => a.indexOf(v) === i);
+
+  if (fotoUrl) {
+    await sock.sendMessage(jid, {
+      image: { url: fotoUrl },
+      caption: legenda,
+      mentions
+    });
+  } else {
+    await sock.sendMessage(jid, {
+      text: legenda,
+      mentions
+    });
+  }
+}
+
+        // ===== RANK ATIVO (Versão Ultra Estilizada + Ícones para todas posições) =====
+if (comando === '.rankativo') {
+    const metadata = await sock.groupMetadata(jid);
+    const chatData = contagemMensagens[jid] || {};
+    let top10 = Object.entries(chatData)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10);
+
+    if (!top10.length) {
+        return sock.sendMessage(jid, { text: '⚠️ Nenhum dado ainda, o Império está silencioso!' });
+    }
+
+    // Títulos imperiais aleatórios
+    const titulos = [
+        '🏛️ *SENADO DO IMPÉRIO - TOP 10 MAIS ATIVOS*',
+        '⚔️ *GLÓRIA AOS GUERREIROS MAIS ATIVOS*',
+        '📜 *REGISTROS DO IMPÉRIO - ATIVIDADE SUPREMA*',
+        '🏟️ *ARENA IMPERIAL - OS MAIS ATUANTES*',
+        '👑 *NOBRES DO IMPÉRIO - TOP 10*'
+    ];
+    const titulo = titulos[Math.floor(Math.random() * titulos.length)];
+
+    // Ícones para cada posição
+    const icones = ['🥇', '🥈', '🥉', '🏅', '🎖️', '⚔️', '🏹', '🛡️', '🦅', '🏛️'];
+
+    let resposta = `${titulo}\n━━━━━━━━━━━━━━━━━━\n`;
+
+    top10.forEach(([id, msgs], i) => {
+        let posicao = icones[i] || `#${i + 1}`;
+        resposta += `${posicao} ${nomeContato(id, jid, metadata)} — 📩 *${msgs} msgs*\n`;
+    });
+
+    resposta += `━━━━━━━━━━━━━━━━━━\n⚔️ Continue ativo e conquiste sua glória!`;
+
+    return sock.sendMessage(jid, { text: resposta });
+}
+
+       // ===== REIS =====
+    });
+
+    // ===== Mensagens Apagadas =====
+    sock.ev.on('messages.update', (updates) => {
+        for (const update of updates) {
+            if (update.update.message === null) {
+                const jid = update.key.remoteJid;
+                const user = update.key.participant || 'Desconhecido';
+                if (!apagadas[jid]) apagadas[jid] = [];
+                apagadas[jid].push({ user, msgId: update.key.id });
+                if (apagadas[jid].length > 20) apagadas[jid].shift();
+                salvarArquivo('apagadas', apagadas);
+            }
+        }
+    });
+}
+
+startBot();

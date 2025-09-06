@@ -1,0 +1,34 @@
+{
+  "120363072349454991@g.us": {
+    "559881218581@s.whatsapp.net": {
+      "nome": "Pingo",
+      "tipo": "cão",
+      "lv": 1,
+      "xp": 90,
+      "fome": 100,
+      "felicidade": 100,
+      "energia": 0,
+      "criadoEm": "2025-08-31"
+    },
+    "33745594463@s.whatsapp.net": {
+      "nome": "Comedor de prima",
+      "tipo": "gato",
+      "lv": 1,
+      "xp": 65,
+      "fome": 95,
+      "felicidade": 55,
+      "energia": 10,
+      "criadoEm": "2025-08-31"
+    },
+    "5527996548475@s.whatsapp.net": {
+      "nome": "capetinha",
+      "tipo": "cão",
+      "lv": 1,
+      "xp": 0,
+      "fome": 70,
+      "felicidade": 70,
+      "energia": 70,
+      "criadoEm": "2025-08-31"
+    }
+  }
+}

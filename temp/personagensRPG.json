@@ -1,0 +1,26 @@
+{
+  "33745594463@s.whatsapp.net": {
+    "nome": "Joseph Imperador",
+    "classe": "Gladiador",
+    "nivel": 1,
+    "xp": 0,
+    "vida": 100,
+    "forca": 10,
+    "defesa": 5,
+    "moedas": 0,
+    "clan": "spqr",
+    "criadoEm": "2025-08-07"
+  },
+  "557591676910@s.whatsapp.net": {
+    "nome": "Saddam",
+    "classe": "Druida",
+    "nivel": 1,
+    "xp": 0,
+    "vida": 100,
+    "forca": 10,
+    "defesa": 5,
+    "moedas": 0,
+    "clan": "spqr",
+    "criadoEm": "2025-08-07"
+  }
+}
